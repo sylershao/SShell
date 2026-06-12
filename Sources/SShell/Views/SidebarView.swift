@@ -3,6 +3,9 @@ import SwiftUI
 struct SidebarView: View {
     @EnvironmentObject private var store: AppStore
     @FocusState private var isSearchFocused: Bool
+    @State private var expandedGroups: Set<String> = []
+    @State private var isFavoritesExpanded = true
+    @State private var isRecentExpanded = true
 
     var body: some View {
         VStack(spacing: 8) {
@@ -18,10 +21,47 @@ struct SidebarView: View {
                 Section("Library") {
                     Label("Connections", systemImage: "server.rack")
                         .tag(SidebarItem.connections)
-                    Label("Favorites", systemImage: "star")
-                        .tag(SidebarItem.favorites)
-                    Label("Recent", systemImage: "clock")
-                        .tag(SidebarItem.recent)
+                    DisclosureGroup(isExpanded: $isFavoritesExpanded) {
+                        let favorites = store.filteredServers.filter(\.isFavorite)
+                        if favorites.isEmpty {
+                            Text("No favorites")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(favorites) { server in
+                                ServerSidebarRow(server: server)
+                                    .tag(SidebarItem.server(server.id))
+                                    .contextMenu {
+                                        ServerContextMenu(server: server)
+                                    }
+                            }
+                        }
+                    } label: {
+                        Label("Favorites", systemImage: "heart")
+                    }
+                    DisclosureGroup(isExpanded: $isRecentExpanded) {
+                        let recents = store.servers
+                            .filter { $0.lastSelectedAt != nil || $0.lastConnectedAt != nil }
+                            .sorted {
+                                ($0.lastSelectedAt ?? $0.lastConnectedAt ?? .distantPast) >
+                                    ($1.lastSelectedAt ?? $1.lastConnectedAt ?? .distantPast)
+                            }
+                        if recents.isEmpty {
+                            Text("No recent servers")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(recents) { server in
+                                ServerSidebarRow(server: server)
+                                    .tag(SidebarItem.server(server.id))
+                                    .contextMenu {
+                                        ServerContextMenu(server: server)
+                                    }
+                            }
+                        }
+                    } label: {
+                        Label("Recent", systemImage: "clock")
+                    }
                     Label("Tunnels", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
                         .tag(SidebarItem.tunnels)
                     Label("Scripts", systemImage: "curlybraces.square")
@@ -30,28 +70,50 @@ struct SidebarView: View {
 
                 Section("Groups") {
                     ForEach(store.groups, id: \.self) { group in
-                        Label(group, systemImage: "folder")
-                            .tag(SidebarItem.group(group))
+                        DisclosureGroup(
+                            isExpanded: Binding(
+                                get: { expandedGroups.contains(group) },
+                                set: { isExpanded in
+                                    if isExpanded {
+                                        expandedGroups.insert(group)
+                                    } else {
+                                        expandedGroups.remove(group)
+                                    }
+                                }
+                            )
+                        ) {
+                            ForEach(store.filteredServers.filter { $0.group == group }) { server in
+                                ServerSidebarRow(server: server)
+                                    .tag(SidebarItem.server(server.id))
+                                    .contextMenu {
+                                        ServerContextMenu(server: server)
+                                    }
+                            }
+                        } label: {
+                            Label(group, systemImage: "folder")
+                        }
+                    }
+                    .onMove { source, destination in
+                        store.moveGroups(from: source, to: destination)
                     }
                 }
 
-                Section("Servers") {
-                    ForEach(store.filteredServers) { server in
-                        ServerSidebarRow(server: server)
-                            .tag(SidebarItem.server(server.id))
-                            .contextMenu {
-                                Button("Open Terminal") {
-                                    store.selectSidebarItem(.server(server.id))
-                                    store.openTerminalForSelectedServer()
+                Section(store.serverSectionTitle) {
+                    if let placeholder = store.serverSectionPlaceholder {
+                        Text(placeholder)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(store.filteredServers) { server in
+                            ServerSidebarRow(server: server)
+                                .tag(SidebarItem.server(server.id))
+                                .contextMenu {
+                                    ServerContextMenu(server: server)
                                 }
-                                Button("Open Files") {
-                                    store.selectSidebarItem(.server(server.id))
-                                    store.openFilesForSelectedServer()
-                                }
-                                Button("Copy SSH Command") {}
-                                Divider()
-                                Button("Edit Connection") {}
-                            }
+                        }
+                        .onMove { source, destination in
+                            store.moveServers(from: source, to: destination)
+                        }
                     }
                 }
             }
@@ -60,6 +122,41 @@ struct SidebarView: View {
         .padding(.leading, 12)
         .onChange(of: store.sidebarSearchRequestID) { _ in
             isSearchFocused = true
+        }
+    }
+}
+
+private struct ServerContextMenu: View {
+    @EnvironmentObject private var store: AppStore
+    let server: ServerProfile
+
+    var body: some View {
+        Button("Open Terminal") {
+            store.selectSidebarItem(.server(server.id))
+            store.openConnectedTerminalForSelectedServer()
+        }
+        Button("Connect Server") {
+            store.selectSidebarItem(.server(server.id))
+            store.connect(to: server.id)
+        }
+        Button("Open Files") {
+            store.selectSidebarItem(.server(server.id))
+            store.openFilesForSelectedServer()
+        }
+        Button("Copy SSH Command") {
+            store.copySSHCommand(for: server.id)
+        }
+        Button(server.isFavorite ? "Remove Favorite" : "Add Favorite") {
+            store.toggleFavorite(server.id)
+        }
+        Divider()
+        Button("Edit Connection") {
+            store.editServer(server.id)
+        }
+        Button(role: .destructive) {
+            store.deleteServer(server.id)
+        } label: {
+            Text("Delete Connection")
         }
     }
 }
@@ -110,8 +207,17 @@ private struct ServerSidebarRow: View {
                 .frame(width: 8, height: 8)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(server.name)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(server.name)
+                        .fontWeight(.regular)
+                        .lineLimit(1)
+                    if server.isFavorite {
+                        Image(systemName: "heart.fill")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(Color.red)
+                            .accessibilityLabel("Favorite")
+                    }
+                }
                 Text(server.connectionString)
                     .font(.caption)
                     .foregroundStyle(.secondary)
