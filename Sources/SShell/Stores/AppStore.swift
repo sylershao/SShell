@@ -72,6 +72,9 @@ final class AppStore: ObservableObject {
     private var serverLastSuccessfulProbe: [ServerProfile.ID: Date] = [:]
     private var cachedPasswords: [ServerProfile.ID: String] = [:]
     private var passwordCacheMisses: Set<ServerProfile.ID> = []
+    @Published private(set) var hostKeyRepairServerIDs: Set<ServerProfile.ID> = []
+    @Published private(set) var hostKeyRepairInFlight: Set<ServerProfile.ID> = []
+    @Published private(set) var authenticationRepairServerIDs: Set<ServerProfile.ID> = []
 
     @Published var servers: [ServerProfile] {
         didSet {
@@ -649,6 +652,24 @@ final class AppStore: ObservableObject {
         servers.first { $0.id == id }
     }
 
+    var debugConsoleHostKeyRepairServer: ServerProfile? {
+        guard let serverID = debugConsoleServerID,
+              hostKeyRepairServerIDs.contains(serverID)
+        else { return nil }
+        return server(for: serverID)
+    }
+
+    var debugConsoleAuthenticationRepairServer: ServerProfile? {
+        guard let serverID = debugConsoleServerID,
+              authenticationRepairServerIDs.contains(serverID)
+        else { return nil }
+        return server(for: serverID)
+    }
+
+    func isHostKeyRepairRunning(for serverID: ServerProfile.ID) -> Bool {
+        hostKeyRepairInFlight.contains(serverID)
+    }
+
     func terminalTabs(for serverID: ServerProfile.ID) -> [WorkspaceTab] {
         tabs.filter { $0.serverID == serverID && $0.kind == .terminal }
     }
@@ -1129,7 +1150,17 @@ final class AppStore: ObservableObject {
         )
 
         let startedAt = Date()
-        let session = PTYSSHSession(server: server, password: passwordIfAvailable(for: server))
+        let savedPassword = passwordIfAvailable(for: server)
+        if server.authMethod == .password {
+            appendDebugLog(
+                level: .info,
+                category: "SSH",
+                message: savedPassword == nil
+                    ? "No saved Keychain password for \(server.name). Type the password directly into the terminal when OpenSSH prompts."
+                    : "Using saved Keychain password for \(server.name) when OpenSSH prompts."
+            )
+        }
+        let session = PTYSSHSession(server: server, password: savedPassword)
         session.onOutputData = { [weak self] outputData in
             DispatchQueue.main.async {
                 self?.handleTerminalOutputData(outputData, tabID: tabID, serverID: serverID, workingDirectory: workingDirectory, startedAt: startedAt)
@@ -1168,6 +1199,11 @@ final class AppStore: ObservableObject {
                 let trimmedOutput = exitOutput.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmedOutput.isEmpty {
                     debugMessage += "\n\nRecent SSH output:\n\(trimmedOutput)"
+                }
+                if trimmedOutput.localizedCaseInsensitiveContains("host key verification failed") {
+                    self.recordHostKeyVerificationFailure(serverID: serverID)
+                } else if trimmedOutput.localizedCaseInsensitiveContains("permission denied") {
+                    self.recordAuthenticationFailure(serverID: serverID)
                 }
                 if !pendingCommands.isEmpty {
                     debugMessage += "\n\nPending command not run:\n\(pendingCommands.joined(separator: "\n"))"
@@ -1335,6 +1371,99 @@ final class AppStore: ObservableObject {
         debugConsoleServerID = serverID
         if let server = servers.first(where: { $0.id == serverID }) {
             appendDebugLog(level: .info, category: "Debug", message: "Debug Console focused for \(server.name) (\(server.connectionString)).")
+        }
+    }
+
+    func removeKnownHostForDebugConsoleServer() {
+        guard let serverID = debugConsoleServerID else { return }
+        removeKnownHost(for: serverID)
+    }
+
+    func editPasswordForDebugConsoleServer() {
+        guard let serverID = debugConsoleServerID else { return }
+        connectionEditorMode = .edit(serverID)
+    }
+
+    func forgetPasswordForDebugConsoleServer() {
+        guard let serverID = debugConsoleServerID else { return }
+        forgetSavedPassword(for: serverID)
+    }
+
+    func forgetSavedPassword(for serverID: ServerProfile.ID) {
+        guard let server = server(for: serverID) else { return }
+        passwordStore.deletePassword(for: serverID)
+        cachedPasswords.removeValue(forKey: serverID)
+        passwordCacheMisses.insert(serverID)
+        authenticationRepairServerIDs.remove(serverID)
+        appendDebugLog(
+            level: .info,
+            category: "Keychain",
+            message: "Forgot saved password for \(server.name). Reconnect and type the password at the SSH prompt, or edit the connection to save a new password."
+        )
+    }
+
+    func removeKnownHost(for serverID: ServerProfile.ID) {
+        guard let server = server(for: serverID),
+              !hostKeyRepairInFlight.contains(serverID)
+        else { return }
+
+        let targets = Self.knownHostRemovalTargets(for: server)
+        hostKeyRepairInFlight.insert(serverID)
+        appendDebugLog(
+            level: .warning,
+            category: "SSH",
+            message: """
+            Removing old known_hosts entries for \(server.name) (\(server.connectionString)).
+            Targets:
+            \(targets.joined(separator: "\n"))
+            """
+        )
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let results = targets.map(Self.runKnownHostRemoval)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.hostKeyRepairInFlight.remove(serverID)
+                let failedResults = results.filter { $0.exitCode != 0 }
+                let resultText = results
+                    .map { result in
+                        var parts = [
+                            "Command: \(result.command)",
+                            "Exit code: \(result.exitCode)"
+                        ]
+                        if !result.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            parts.append("stdout:\n\(result.output.trimmingCharacters(in: .whitespacesAndNewlines))")
+                        }
+                        if !result.errorOutput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            parts.append("stderr:\n\(result.errorOutput.trimmingCharacters(in: .whitespacesAndNewlines))")
+                        }
+                        return parts.joined(separator: "\n")
+                    }
+                    .joined(separator: "\n\n")
+
+                if failedResults.isEmpty {
+                    self.hostKeyRepairServerIDs.remove(serverID)
+                    self.appendDebugLog(
+                        level: .info,
+                        category: "SSH",
+                        message: """
+                        Removed old known_hosts entries for \(server.name). Reconnect the server so OpenSSH can verify the current host key.
+
+                        \(resultText)
+                        """
+                    )
+                } else {
+                    self.appendDebugLog(
+                        level: .error,
+                        category: "SSH",
+                        message: """
+                        Failed to remove one or more known_hosts entries for \(server.name).
+
+                        \(resultText)
+                        """
+                    )
+                }
+            }
         }
     }
 
@@ -3606,6 +3735,7 @@ final class AppStore: ObservableObject {
             passwordStore.deletePassword(for: server.id)
             cachedPasswords.removeValue(forKey: server.id)
             passwordCacheMisses.insert(server.id)
+            authenticationRepairServerIDs.remove(server.id)
             appendDebugLog(level: .info, category: "Keychain", message: "Removed saved password for \(server.name) because authentication is \(draft.authMethod.rawValue).")
             return
         }
@@ -3626,6 +3756,7 @@ final class AppStore: ObservableObject {
             try passwordStore.save(draft.password, for: server.id)
             cachedPasswords[server.id] = draft.password
             passwordCacheMisses.remove(server.id)
+            authenticationRepairServerIDs.remove(server.id)
             appendDebugLog(level: .info, category: "Keychain", message: "Saved password for \(server.name) to macOS Keychain.")
         } catch {
             appendDebugLog(level: .error, category: "Keychain", message: "Failed to save password for \(server.name): \(error.localizedDescription)")
@@ -3744,6 +3875,11 @@ final class AppStore: ObservableObject {
             updateServer(serverID) { server in
                 server.status = .warning
                 server.latencyMilliseconds = nil
+            }
+            if lowercasedOutput.contains("host key verification failed") {
+                recordHostKeyVerificationFailure(serverID: serverID)
+            } else if lowercasedOutput.contains("permission denied") {
+                recordAuthenticationFailure(serverID: serverID)
             }
             appendDebugLog(level: .error, category: "SSH", message: plainOutput.trimmingCharacters(in: .whitespacesAndNewlines))
             return
@@ -4373,6 +4509,93 @@ final class AppStore: ObservableObject {
         return "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
+    private func recordHostKeyVerificationFailure(serverID: ServerProfile.ID) {
+        guard let server = server(for: serverID),
+              hostKeyRepairServerIDs.insert(serverID).inserted
+        else { return }
+
+        appendDebugLog(
+            level: .error,
+            category: "SSH",
+            message: """
+            Host key verification failed for \(server.name) (\(server.connectionString)).
+            This usually means the host key saved in ~/.ssh/known_hosts no longer matches this server. Use "Remove Old Host Key" in this Debug Console, then reconnect and review the current host key.
+            """
+        )
+    }
+
+    private func recordAuthenticationFailure(serverID: ServerProfile.ID) {
+        guard let server = server(for: serverID),
+              server.authMethod == .password,
+              authenticationRepairServerIDs.insert(serverID).inserted
+        else { return }
+
+        cachedPasswords.removeValue(forKey: serverID)
+        passwordCacheMisses.remove(serverID)
+        appendDebugLog(
+            level: .error,
+            category: "SSH",
+            message: """
+            Password authentication failed for \(server.name) (\(server.connectionString)).
+            If the same ssh command works in Terminal, the most likely cause is a stale or wrong password saved in SShell's Keychain item. Update the password or forget the saved password from this Debug Console.
+            """
+        )
+    }
+
+    private static func knownHostRemovalTargets(for server: ServerProfile) -> [String] {
+        var targets: [String] = []
+        func appendUnique(_ target: String) {
+            guard !targets.contains(target) else { return }
+            targets.append(target)
+        }
+
+        appendUnique(server.host)
+        appendUnique("[\(server.host)]:\(server.port)")
+        return targets
+    }
+
+    private static func runKnownHostRemoval(target: String) -> LocalCommandResult {
+        let executablePath = "/usr/bin/ssh-keygen"
+        let arguments = ["-R", target]
+        let command = ([executablePath] + arguments).map(shellEscaped).joined(separator: " ")
+        let startedAt = Date()
+        let process = Process()
+        let standardOutput = Pipe()
+        let standardError = Pipe()
+
+        process.executableURL = URL(fileURLWithPath: executablePath)
+        process.arguments = arguments
+        process.standardOutput = standardOutput
+        process.standardError = standardError
+
+        do {
+            try process.run()
+            process.waitUntilExit()
+        } catch {
+            let latency = max(1, Int(Date().timeIntervalSince(startedAt) * 1000))
+            return LocalCommandResult(
+                command: command,
+                output: "",
+                errorOutput: error.localizedDescription,
+                exitCode: -1,
+                latencyMilliseconds: latency
+            )
+        }
+
+        let outputData = standardOutput.fileHandleForReading.readDataToEndOfFile()
+        let errorData = standardError.fileHandleForReading.readDataToEndOfFile()
+        let output = String(data: outputData, encoding: .utf8) ?? ""
+        let errorOutput = String(data: errorData, encoding: .utf8) ?? ""
+        let latency = max(1, Int(Date().timeIntervalSince(startedAt) * 1000))
+        return LocalCommandResult(
+            command: command,
+            output: output,
+            errorOutput: errorOutput,
+            exitCode: process.terminationStatus,
+            latencyMilliseconds: latency
+        )
+    }
+
     private func terminalOutputLines(from result: SSHExecutionResult) -> [String] {
         [result.output, result.errorOutput]
             .flatMap { output in
@@ -4477,7 +4700,8 @@ final class AppStore: ObservableObject {
 
         if lowercasedOutput.contains("host key verification failed") {
             return """
-            Diagnostic: SSH rejected the server host key. Check ~/.ssh/known_hosts or reconnect from Terminal to review and accept the host key.
+            Diagnostic: OpenSSH rejected the server host key before authentication. This is usually a stale or changed ~/.ssh/known_hosts entry, not a username/password problem.
+            Open the server Debug Console, click Remove Old Host Key, then reconnect and review the current host key prompt.
             """
         }
 

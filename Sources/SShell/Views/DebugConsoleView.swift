@@ -29,6 +29,25 @@ struct DebugConsoleView: View {
 
             Divider()
 
+            if let server = store.debugConsoleHostKeyRepairServer {
+                HostKeyRepairBanner(
+                    server: server,
+                    isRunning: store.isHostKeyRepairRunning(for: server.id)
+                ) {
+                    store.removeKnownHostForDebugConsoleServer()
+                }
+                Divider()
+            }
+
+            if let server = store.debugConsoleAuthenticationRepairServer {
+                AuthenticationRepairBanner(server: server) {
+                    store.editPasswordForDebugConsoleServer()
+                } onForgetPassword: {
+                    store.forgetPasswordForDebugConsoleServer()
+                }
+                Divider()
+            }
+
             if store.debugConsoleEntries.isEmpty {
                 EmptyStateView(
                     title: "No Debug Output",
@@ -54,6 +73,87 @@ struct DebugConsoleView: View {
               let server = store.server(for: serverID)
         else { return "Debug Console" }
         return "Debug Console - \(server.name)"
+    }
+}
+
+private struct AuthenticationRepairBanner: View {
+    let server: ServerProfile
+    let onUpdatePassword: () -> Void
+    let onForgetPassword: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "lock.trianglebadge.exclamationmark")
+                .font(.title3)
+                .foregroundStyle(.red)
+                .frame(width: 24)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Password authentication failed")
+                    .font(.subheadline.weight(.semibold))
+                Text("\(server.name) may be using an old saved password in Keychain.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 12)
+
+            Button {
+                onForgetPassword()
+            } label: {
+                Label("Forget Saved Password", systemImage: "key.slash")
+            }
+
+            Button {
+                onUpdatePassword()
+            } label: {
+                Label("Update Password", systemImage: "square.and.pencil")
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.thinMaterial)
+    }
+}
+
+private struct HostKeyRepairBanner: View {
+    let server: ServerProfile
+    let isRunning: Bool
+    let action: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "key.horizontal")
+                .font(.title3)
+                .foregroundStyle(.orange)
+                .frame(width: 24)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Host key verification failed")
+                    .font(.subheadline.weight(.semibold))
+                Text("\(server.name) (\(server.connectionString)) has an old or changed known_hosts entry.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 12)
+
+            Button {
+                action()
+            } label: {
+                if isRunning {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Label("Remove Old Host Key", systemImage: "trash")
+                }
+            }
+            .disabled(isRunning)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.thinMaterial)
     }
 }
 

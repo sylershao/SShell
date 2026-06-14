@@ -46,9 +46,9 @@ build_app_binary() {
 
   echo "swift build failed; trying direct swiftc fallback for the current Command Line Tools setup." >&2
 
-  SDK_PATH="/Library/Developer/CommandLineTools/SDKs/MacOSX13.3.sdk"
+  SDK_PATH="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)"
   if [[ ! -d "$SDK_PATH" ]]; then
-    SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
+    SDK_PATH="/Library/Developer/CommandLineTools/SDKs/MacOSX13.3.sdk"
   fi
 
   ARCH="$(uname -m)"

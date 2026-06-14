@@ -252,7 +252,7 @@ struct TerminalPaneView: View {
         let command = rawCommand.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !command.isEmpty else { return }
         commandText = ""
-        if isInteractiveSessionConnected {
+        if isInteractiveSessionRunning {
             let payload = rawCommand.hasSuffix("\n") || rawCommand.hasSuffix("\r") ? rawCommand : rawCommand + "\n"
             store.sendTerminalData(Data(payload.utf8), in: tab.id)
         } else {
