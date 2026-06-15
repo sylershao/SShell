@@ -4,10 +4,10 @@ struct FileBrowserView: View {
     let server: ServerProfile
 
     private let files = [
-        RemoteFileItem(name: "app", path: "/home/deploy/app", size: 0, isDirectory: true, modifiedAt: Date(timeIntervalSinceNow: -1800)),
-        RemoteFileItem(name: "logs", path: "/home/deploy/logs", size: 0, isDirectory: true, modifiedAt: Date(timeIntervalSinceNow: -4200)),
-        RemoteFileItem(name: "deploy.sh", path: "/home/deploy/deploy.sh", size: 2340, isDirectory: false, modifiedAt: Date(timeIntervalSinceNow: -7200)),
-        RemoteFileItem(name: "release.tar.gz", path: "/home/deploy/release.tar.gz", size: 18_240_000, isDirectory: false, modifiedAt: Date(timeIntervalSinceNow: -12600))
+        RemoteFileItem(name: "projects", path: "/home/user/projects", size: 0, isDirectory: true, modifiedAt: Date(timeIntervalSinceNow: -1800)),
+        RemoteFileItem(name: "logs", path: "/home/user/logs", size: 0, isDirectory: true, modifiedAt: Date(timeIntervalSinceNow: -4200)),
+        RemoteFileItem(name: "notes.txt", path: "/home/user/notes.txt", size: 2340, isDirectory: false, modifiedAt: Date(timeIntervalSinceNow: -7200)),
+        RemoteFileItem(name: "archive.tar.gz", path: "/home/user/archive.tar.gz", size: 18_240_000, isDirectory: false, modifiedAt: Date(timeIntervalSinceNow: -12600))
     ]
 
     var body: some View {

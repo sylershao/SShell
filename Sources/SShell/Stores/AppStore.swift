@@ -20,58 +20,11 @@ final class AppStore: ObservableObject {
     ]
 
     init() {
-        let production = ServerProfile(
-            id: UUID(),
-            name: "prod-api-01",
-            host: "10.20.1.14",
-            port: 22,
-            username: "deploy",
-            group: "Production",
-            tags: ["api", "critical"],
-            authMethod: .agent,
-            status: .online,
-            latencyMilliseconds: 42,
-            lastConnectedAt: Date(timeIntervalSinceNow: -900)
-        )
-
-        let research = ServerProfile(
-            id: UUID(),
-            name: "gpu-research-a100",
-            host: "192.168.31.88",
-            port: 2202,
-            username: "research",
-            group: "Research",
-            tags: ["gpu", "cuda"],
-            authMethod: .sshKey,
-            status: .warning,
-            latencyMilliseconds: 86,
-            lastConnectedAt: Date(timeIntervalSinceNow: -3600)
-        )
-
-        let staging = ServerProfile(
-            id: UUID(),
-            name: "staging-web-02",
-            host: "172.16.12.21",
-            port: 22,
-            username: "ubuntu",
-            group: "Staging",
-            tags: ["web"],
-            authMethod: .password,
-            status: .offline,
-            latencyMilliseconds: nil,
-            lastConnectedAt: Date(timeIntervalSinceNow: -86400)
-        )
-
-        servers = [production, research, staging]
-        selectedServerID = production.id
-        selectedSidebarItem = .server(production.id)
-        let firstTab = WorkspaceTab(id: UUID(), title: production.name, serverID: production.id, kind: .terminal, isPinned: true)
-        tabs = [
-            firstTab,
-            WorkspaceTab(id: UUID(), title: "Files", serverID: production.id, kind: .files, isPinned: false),
-            WorkspaceTab(id: UUID(), title: "Monitor", serverID: production.id, kind: .monitor, isPinned: false)
-        ]
-        selectedTabID = firstTab.id
+        servers = []
+        selectedServerID = nil
+        selectedSidebarItem = .connections
+        tabs = []
+        selectedTabID = nil
     }
 
     var filteredServers: [ServerProfile] {

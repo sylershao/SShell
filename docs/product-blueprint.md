@@ -57,7 +57,7 @@ SShell
 │ Sidebar       │ Workspace                                   │ Inspector      │
 │               │                                             │                │
 │ Library       │ ┌─────────────────────────────────────────┐ │ Server Detail  │
-│ - Connections │ │ prod-api-01       Online      42 ms     │ │ Host/User/Port │
+│ - Connections │ │ example-server    Online      42 ms     │ │ Host/User/Port │
 │ - Favorites   │ └─────────────────────────────────────────┘ │ Auth Method    │
 │ - Recent      │                                             │ Tags           │
 │ - Tunnels     │ ┌ Tab: Terminal │ Files │ Monitor ───────┐ │                │
@@ -213,4 +213,3 @@ App
 5. 增加 SFTP 文件浏览。
 6. 增加 Keychain 和密钥管理。
 7. 增加隧道与监控。
-

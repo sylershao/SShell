@@ -18,8 +18,8 @@ protocol SFTPClient {
 struct MockSFTPClient: SFTPClient {
     func list(path: String, on server: ServerProfile) async throws -> [RemoteFileItem] {
         [
-            RemoteFileItem(name: "app", path: "\(path)/app", size: 0, isDirectory: true, modifiedAt: Date()),
-            RemoteFileItem(name: "deploy.sh", path: "\(path)/deploy.sh", size: 2340, isDirectory: false, modifiedAt: Date()),
+            RemoteFileItem(name: "projects", path: "\(path)/projects", size: 0, isDirectory: true, modifiedAt: Date()),
+            RemoteFileItem(name: "notes.txt", path: "\(path)/notes.txt", size: 2340, isDirectory: false, modifiedAt: Date()),
             RemoteFileItem(name: "logs", path: "\(path)/logs", size: 0, isDirectory: true, modifiedAt: Date())
         ]
     }
@@ -28,4 +28,3 @@ struct MockSFTPClient: SFTPClient {
 
     func download(remotePath: String, localPath: String, from server: ServerProfile) async throws {}
 }
-

@@ -18,11 +18,10 @@ struct SettingsView: View {
             }
 
             Section("SSH Defaults") {
-                TextField("Default username", text: .constant("deploy"))
+                TextField("Default username", text: .constant("user"))
                 TextField("Default port", text: .constant("22"))
             }
         }
         .padding(20)
     }
 }
-
