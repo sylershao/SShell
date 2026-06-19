@@ -48,6 +48,7 @@ final class SwiftTermHostView: NSView, TerminalViewDelegate {
     }
 
     private let terminalView = SShellTerminalView(frame: .zero)
+    private let scrollIndicator = TerminalScrollIndicatorView(frame: .zero)
     private var processedByteCount = 0
     private var lastFontSize: CGFloat = 13
     private var lastScrollRequest = 0
@@ -111,6 +112,7 @@ final class SwiftTermHostView: NSView, TerminalViewDelegate {
         }
 
         _ = isActive
+        updateScrollIndicator()
     }
 
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
@@ -135,7 +137,9 @@ final class SwiftTermHostView: NSView, TerminalViewDelegate {
         onInputData?(Data(data))
     }
 
-    func scrolled(source: TerminalView, position: Double) {}
+    func scrolled(source: TerminalView, position: Double) {
+        updateScrollIndicator()
+    }
 
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
 
@@ -169,11 +173,17 @@ final class SwiftTermHostView: NSView, TerminalViewDelegate {
         applyFontSize(lastFontSize)
 
         addSubview(terminalView)
+        addSubview(scrollIndicator)
         NSLayoutConstraint.activate([
             terminalView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.contentInsetX),
             terminalView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.contentInsetX),
             terminalView.topAnchor.constraint(equalTo: topAnchor, constant: Metrics.contentInsetY),
-            terminalView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Metrics.contentInsetY)
+            terminalView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Metrics.contentInsetY),
+
+            scrollIndicator.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
+            scrollIndicator.topAnchor.constraint(equalTo: topAnchor, constant: 14),
+            scrollIndicator.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+            scrollIndicator.widthAnchor.constraint(equalToConstant: 5)
         ])
     }
 
@@ -185,6 +195,7 @@ final class SwiftTermHostView: NSView, TerminalViewDelegate {
 
     private func scrollToBottom() {
         terminalView.scroll(toPosition: 1.0)
+        updateScrollIndicator()
     }
 
     private func resetLocalDisplay() {
@@ -194,11 +205,83 @@ final class SwiftTermHostView: NSView, TerminalViewDelegate {
         terminalView.needsDisplay = true
         scrollToBottom()
     }
+
+    private func updateScrollIndicator() {
+        scrollIndicator.update(
+            position: terminalView.scrollPosition,
+            thumbProportion: terminalView.scrollThumbsize
+        )
+    }
+}
+
+private final class TerminalScrollIndicatorView: NSView {
+    private let trackLayer = CALayer()
+    private let thumbLayer = CALayer()
+    private var position: CGFloat = 1
+    private var thumbProportion: CGFloat = 1
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
+
+        trackLayer.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
+        trackLayer.cornerRadius = 1.5
+        thumbLayer.backgroundColor = NSColor.white.withAlphaComponent(0.68).cgColor
+        thumbLayer.cornerRadius = 1.5
+
+        layer?.addSublayer(trackLayer)
+        layer?.addSublayer(thumbLayer)
+        isHidden = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func layout() {
+        super.layout()
+        layoutLayers()
+    }
+
+    func update(position: Double, thumbProportion: CGFloat) {
+        self.position = min(max(CGFloat(position), 0), 1)
+        self.thumbProportion = min(max(thumbProportion, 0), 1)
+        isHidden = self.thumbProportion >= 0.995 || bounds.height <= 0
+        layoutLayers()
+    }
+
+    private func layoutLayers() {
+        guard bounds.height > 0 else { return }
+        let trackWidth: CGFloat = 3
+        let trackX = (bounds.width - trackWidth) / 2
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        trackLayer.frame = CGRect(x: trackX, y: 0, width: trackWidth, height: bounds.height)
+
+        let thumbHeight = max(24, bounds.height * thumbProportion)
+        let travel = max(0, bounds.height - thumbHeight)
+        let thumbY = travel * (1 - position)
+        thumbLayer.frame = CGRect(x: trackX, y: thumbY, width: trackWidth, height: thumbHeight)
+        CATransaction.commit()
+    }
 }
 
 private final class SShellTerminalView: TerminalView {
     var onFocus: (() -> Void)?
     var onPasteText: ((String) -> Void)?
+
+    override func layout() {
+        super.layout()
+        hideLegacyScrollers()
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        hideLegacyScrollers()
+    }
 
     override func becomeFirstResponder() -> Bool {
         let becameFirstResponder = super.becomeFirstResponder()
@@ -223,5 +306,14 @@ private final class SShellTerminalView: TerminalView {
     override func paste(_ sender: Any?) {
         guard let text = ClipboardService.readString() else { return }
         onPasteText?(text)
+    }
+
+    private func hideLegacyScrollers() {
+        for subview in subviews {
+            if let scroller = subview as? NSScroller {
+                scroller.isHidden = true
+                scroller.alphaValue = 0
+            }
+        }
     }
 }

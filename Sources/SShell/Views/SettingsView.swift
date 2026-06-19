@@ -312,29 +312,68 @@ private struct WorkspaceSettingsTab: View {
                 if store.savedLayouts.isEmpty {
                     Text("No saved layouts")
                         .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
                 } else {
-                    ForEach(store.savedLayouts) { layout in
-                        HStack {
-                            Text(layout.name)
-                            Spacer()
-                            Button {
-                                store.restoreLayout(layout.id)
-                            } label: {
-                                Image(systemName: "arrow.counterclockwise")
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Restore Layout")
-                            Button {
-                                store.deleteWorkspaceLayout(layout.id)
-                            } label: {
-                                Image(systemName: "trash")
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Delete Layout")
+                    VStack(spacing: 7) {
+                        ForEach(store.savedLayouts) { layout in
+                            WorkspaceLayoutRow(layout: layout)
                         }
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
                 }
             }
+        }
+    }
+}
+
+private struct WorkspaceLayoutRow: View {
+    @EnvironmentObject private var store: AppStore
+    let layout: SavedWorkspaceLayout
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "rectangle.3.group")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(width: 20)
+
+            Text(layout.name)
+                .font(.callout)
+                .lineLimit(1)
+
+            Spacer(minLength: 16)
+
+            HStack(spacing: 6) {
+                Button {
+                    store.restoreLayout(layout.id)
+                } label: {
+                    Image(systemName: "arrow.counterclockwise")
+                        .frame(width: 18, height: 18)
+                }
+                .buttonStyle(.borderless)
+                .help("Restore Layout")
+
+                Button {
+                    store.deleteWorkspaceLayout(layout.id)
+                } label: {
+                    Image(systemName: "trash")
+                        .frame(width: 18, height: 18)
+                }
+                .buttonStyle(.borderless)
+                .help("Delete Layout")
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 34)
+        .background(
+            Color(nsColor: .controlBackgroundColor).opacity(0.72),
+            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .stroke(Color(nsColor: .separatorColor).opacity(0.28), lineWidth: 0.5)
         }
     }
 }

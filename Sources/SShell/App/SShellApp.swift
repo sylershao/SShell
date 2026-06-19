@@ -11,7 +11,7 @@ struct SShellApp: App {
         WindowGroup("SShell") {
             ContentView()
                 .environmentObject(store)
-                .frame(minWidth: 1240, minHeight: 720)
+                .frame(minWidth: 1400, minHeight: 720)
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)

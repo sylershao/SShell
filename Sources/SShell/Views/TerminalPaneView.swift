@@ -208,6 +208,7 @@ struct TerminalPaneView: View {
                     TextEditor(text: $commandText)
                         .font(.system(size: store.terminalFontSize, weight: .regular, design: .monospaced))
                         .foregroundColor(commandColor)
+                        .scrollIndicators(.hidden)
                         .scrollContentBackground(.hidden)
                         .background(Color.clear)
                         .focused($isCommandFocused)

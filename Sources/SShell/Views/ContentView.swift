@@ -10,15 +10,16 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             SidebarView()
-                .navigationSplitViewColumnWidth(min: 250, ideal: 270, max: 340)
+                .frame(minWidth: 270)
+                .navigationSplitViewColumnWidth(min: 270, ideal: 285, max: 360)
         } detail: {
             HSplitView {
                 WorkspaceView()
-                    .frame(minWidth: 640)
+                    .frame(minWidth: 760)
 
                 if store.isInspectorVisible {
                     InspectorView()
-                        .frame(minWidth: 300, idealWidth: 320, maxWidth: 380)
+                        .frame(minWidth: 320, idealWidth: 330, maxWidth: 390)
                 }
             }
         }
